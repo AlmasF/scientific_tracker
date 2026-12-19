@@ -22,6 +22,7 @@ textarea {
   font: inherit;
   line-height: 1.6;
   resize: vertical;
+  margin-top: 2rem;
 }
 
 select,
@@ -30,12 +31,7 @@ input {
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
   font: inherit;
-}
-
-select {
   max-width: 100%;
-  height: 4rem;
-  overflow-wrap: break-word;
 }
 
 form.login {
@@ -50,4 +46,11 @@ form.login button.toggle {
 
 form.login button.submit {
   margin-top: 10rem;
+}
+
+.datepicker {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
 }

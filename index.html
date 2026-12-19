@@ -10,14 +10,15 @@
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
-    <select>
-      <option value="">
-        Разработка мессенджера на базе федеративного обучения
-      </option>
-      <option value="">
-        Обзорная статья по Edge-AI и федеративному обучению
-      </option>
-    </select>
+    <select id="project"></select>
+    <p id="project-title"></p>
+
+    <div class="datepicker">
+      <button id="go-back-date">Назад</button>
+      <input type="date" id="current-date" />
+      <button id="go-forward-date">Вперед</button>
+    </div>
+
     <textarea id="draft"></textarea>
     <p>Слов: <output id="word-count">0</output></p>
     <button>Сохранить</button>
