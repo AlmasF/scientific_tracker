@@ -14,14 +14,18 @@
     <p id="project-title"></p>
 
     <div class="datepicker">
-      <button id="go-back-date">Назад</button>
-      <input type="date" id="current-date" />
-      <button id="go-forward-date">Вперед</button>
+      <!-- <button id="go-back-date">Назад</button> -->
+      <input type="date" id="current-date" disabled />
+      <!-- <button id="go-forward-date">Вперед</button> -->
     </div>
 
-    <textarea id="draft"></textarea>
-    <p>Слов: <output id="word-count">0</output></p>
-    <button>Сохранить</button>
+    <textarea
+      id="draft"
+      placeholder="Согласно последним исследованиям..."
+    ></textarea>
+    <p>Слов: <output id="word-count">0</output> / 750</p>
+    <p><output id="saved-indicator">Сохранено</output></p>
+    <button id="save-btn">Сохранить</button>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script src="./supabase-client.js"></script>
     <script src="./index.js"></script>
