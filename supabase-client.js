@@ -11,14 +11,18 @@ async function checkSession() {
     if (error) {
       console.error("Ошибка проверки сессии:", error);
       alert("Не удалось проверить вход. Попробуйте обновить страницу");
-      return;
+      return false;
     }
 
     if (!data.session) {
       window.location.replace("./login.html");
+      return false;
     }
+
+    return true;
   } catch (error) {
     console.error("Ошибка проверки сессии: ", error);
     alert("Не удалось проверить вход. Попробуйте обновить страницу");
+    return false;
   }
 }

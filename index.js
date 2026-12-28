@@ -4,7 +4,8 @@ const editor = document.querySelector("#draft");
 const counter = document.querySelector("#word-count");
 const savedIndicator = document.querySelector("#saved-indicator");
 const saveBtn = document.querySelector("#save-btn");
-const DRAFT_KEY = "scientific-tracker:draft";
+// Новый ключ: старое значение "[object Object]" под прежним ключом не трогаем
+const DRAFT_KEY = "scientific-tracker:draft:v2";
 // Работа с датами
 const goBackDateBtn = document.querySelector("#go-back-date");
 const goForwardDateBtn = document.querySelector("#go-forward-date");
@@ -16,17 +17,30 @@ const day = String(today.getDate()).padStart(2, 0);
 let unsavedEditorText = editor.value;
 let isSaving = false;
 let activeProjectId = null;
-let savingProjectId = null;
-let savingDate = null;
+let isLoading = false;
+
+function updateControls() {
+  project.disabled = isLoading || isSaving;
+  editor.disabled = isLoading || activeProjectId === null;
+  saveBtn.disabled = isLoading || isSaving || activeProjectId === null;
+}
+
+function readDraft() {
+  try {
+    const draft = JSON.parse(localStorage.getItem(DRAFT_KEY));
+    return draft && typeof draft.text === "string" ? draft : null;
+  } catch {
+    return null;
+  }
+}
 
 async function init() {
-  await checkSession();
-  editor.value = localStorage.getItem(DRAFT_KEY);
-  counter.textContent = String(countWords(editor.value));
+  updateControls();
+  if (!(await checkSession())) return;
 
   currentDateInput.value = `${year}-${month}-${day}`;
+  counter.textContent = String(countWords(editor.value));
   await loadProjectsFromServer();
-  await editorUpdateHandler();
 }
 // Получение текста из сервера
 async function loadTextFromServer(projectId, date) {
@@ -49,6 +63,7 @@ async function loadProjectsFromServer() {
 
     if (error) throw error;
 
+    project.replaceChildren();
     data?.forEach((p) => {
       const option = document.createElement("option");
       option.value = p.id;
@@ -56,85 +71,125 @@ async function loadProjectsFromServer() {
       project.append(option);
     });
 
+    if (!project.options.length) {
+      projectTitle.textContent = "Нет проектов";
+      return;
+    }
+
+    // Открываем проект черновика, чтобы не потерять его при выборе первого проекта
+    const draft = readDraft();
+    if (draft && [...project.options].some((o) => o.value === draft.projectId)) {
+      project.value = draft.projectId;
+    }
+
     await handleProjectSelect();
   } catch (error) {
-    alert("Не удалось загрузить проекты с сервера: " + JSON.stringify(error));
+    alert(
+      "Не удалось загрузить проекты с сервера. Обновите страницу: " +
+        JSON.stringify(error),
+    );
     console.error(error);
   }
 }
 
 // Перехват событий по выбору проекта
 async function handleProjectSelect() {
-  if (unsavedEditorText !== editor.value) {
-    project.value = activeProjectId;
-    alert("Ваш черновик будет перезаписан! Сохраните");
-    return;
+  if (isLoading || isSaving) return;
+
+  const projectId = project.value;
+  const date = currentDateInput.value;
+
+  if (activeProjectId !== null) {
+    if (projectId === activeProjectId) return;
+
+    if (unsavedEditorText !== editor.value) {
+      project.value = activeProjectId;
+      alert("Ваш черновик будет перезаписан! Сохраните");
+      return;
+    }
   }
 
+  isLoading = true;
+  updateControls();
+  projectTitle.textContent = "Загрузка...";
+
   try {
-    projectTitle.textContent = "Загрузка...";
-    editor.disabled = true;
-    const data = await loadTextFromServer(
-      project.value,
-      currentDateInput.value,
-    );
+    const data = await loadTextFromServer(projectId, date);
+    const serverText = data?.content ?? "";
 
-    if (
-      project.selectedOptions[0]?.value !== data?.project_id ||
-      currentDateInput.value !== data?.writing_date
-    ) {
-      throw new Error("Гонка запросов");
-    }
-
-    editor.value = data?.content || "";
+    unsavedEditorText = serverText;
+    editor.value = serverText;
+    activeProjectId = projectId;
     projectTitle.textContent =
       project.selectedOptions[0]?.textContent.trim() ?? "";
 
-    unsavedEditorText = editor.value;
+    const draft = readDraft();
+    if (
+      draft &&
+      draft.projectId === projectId &&
+      draft.date === date &&
+      draft.text !== serverText &&
+      confirm("Найден несохранённый черновик. Восстановить его?")
+    ) {
+      editor.value = draft.text;
+    }
+
+    isLoading = false;
+    updateControls();
     editorUpdateHandler();
-    editor.disabled = false;
   } catch (error) {
     console.error(error);
-    alert("Ошибка загрузки текста. Обновите страницу");
+    isLoading = false;
+
+    if (confirm("Не удалось загрузить текст. Повторить загрузку?")) {
+      return handleProjectSelect();
+    }
+
+    // Текст в редакторе не трогаем, возвращаем выбор к последнему загруженному проекту
+    if (activeProjectId !== null) {
+      project.value = activeProjectId;
+      projectTitle.textContent =
+        project.selectedOptions[0]?.textContent.trim() ?? "";
+    } else {
+      projectTitle.textContent = "Ошибка загрузки. Выберите проект ещё раз";
+    }
+    updateControls();
   }
 }
 
 // Сохранение текста на сайте
 async function saveTextToServer() {
-  if (isSaving) return;
+  if (isSaving || isLoading || activeProjectId === null) return;
+
+  const text = editor.value;
+  const projectId = activeProjectId;
+  const date = currentDateInput.value;
 
   try {
     isSaving = true;
-    saveBtn.disabled = true;
+    updateControls();
     saveBtn.textContent = "Сохраняется...";
-
-    const text = editor.value;
-    const projectId = project.value;
-    const date = currentDateInput.value;
 
     const { error } = await client.from("writing_entries").upsert(
       {
-        content: editor.value,
-        writing_date: currentDateInput.value,
-        project_id: project.selectedOptions[0]?.value.trim(),
+        content: text,
+        writing_date: date,
+        project_id: projectId,
       },
       { onConflict: "user_id,project_id,writing_date" },
     );
 
     if (error) throw error;
 
-    if (project.value === projectId && currentDateInput.value === date) {
-      unsavedEditorText = text;
-      savedIndicator.textContent =
-        editor.value === text ? "Сохранено (V)" : "Не сохранено (!)";
-    }
+    unsavedEditorText = text;
   } catch (error) {
     alert("Не удалось сохранить текст. Попробуйте еще раз");
     console.error(error);
   } finally {
     isSaving = false;
-    saveBtn.disabled = false;
+    updateControls();
     saveBtn.textContent = "Сохранить";
+    editorUpdateHandler();
   }
 }
 
@@ -145,16 +200,21 @@ function countWords(text) {
 
 function editorUpdateHandler() {
   counter.textContent = String(countWords(editor.value));
-  localStorage.setItem(DRAFT_KEY, {
-    projectId: project.value,
-    date: currentDateInput.value,
-    text: editor.value,
-  });
-  counter.textContent = String(countWords(editor.value));
+  if (isLoading || activeProjectId === null) return;
+
   if (editor.value !== unsavedEditorText) {
     savedIndicator.textContent = "Не сохранено (!)";
+    localStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({
+        projectId: activeProjectId,
+        date: currentDateInput.value,
+        text: editor.value,
+      }),
+    );
   } else {
     savedIndicator.textContent = "Сохранено (V)";
+    localStorage.removeItem(DRAFT_KEY);
   }
 }
 
