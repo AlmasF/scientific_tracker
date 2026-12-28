@@ -148,7 +148,10 @@ async function loadProjectsFromServer() {
 
     // Открываем проект и дату черновика, чтобы не потерять его при выборе первого проекта
     const draft = readDraft();
-    if (draft && [...project.options].some((o) => o.value === draft.projectId)) {
+    if (
+      draft &&
+      [...project.options].some((o) => o.value === draft.projectId)
+    ) {
       project.value = draft.projectId;
       if (/^\d{4}-\d{2}-\d{2}$/.test(draft.date) && draft.date <= todayString) {
         currentDateInput.value = draft.date;
@@ -350,6 +353,26 @@ document.addEventListener("keydown", (event) => {
     if (!event.repeat) {
       saveTextToServer();
     }
+  }
+});
+
+document.querySelector("#logout-btn").addEventListener("click", async () => {
+  if (isSaving || isLoading) return;
+
+  if (
+    editor.value !== unsavedEditorText &&
+    !confirm("Текст не сохранён в базе. Выйти?")
+  )
+    return;
+
+  try {
+    const { error } = await client.auth.signOut({ scope: "local" });
+    if (error) throw error;
+
+    window.location.replace("./login.html");
+  } catch (error) {
+    console.error(error);
+    alert("Не удалось выйти. Попробуйте ещё раз.");
   }
 });
 
