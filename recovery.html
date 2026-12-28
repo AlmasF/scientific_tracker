@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; connect-src 'self' https://mlrrsscbudnyhlsxgchr.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <title>Восстановление пароля - Научный трекер</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <h1>Новый пароль</h1>
+    <form id="recovery-form" method="post">
+      <label for="new-password">Новый пароль</label>
+      <input
+        id="new-password"
+        name="new-password"
+        type="password"
+        autocomplete="new-password"
+        required
+      />
+      <button type="submit" disabled>Сменить пароль</button>
+    </form>
+    <p id="recovery-status" role="status">
+      Откройте свежую ссылку из письма. Если ссылка недействительна или страница
+      была обновлена, запросите новое письмо.
+    </p>
+    <noscript>Для восстановления пароля нужен JavaScript.</noscript>
+    <a href="./forgot-password.html">Запросить новое письмо</a>
+    <a href="./login.html">Вернуться ко входу</a>
+
+    <script
+      src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js"
+      integrity="sha384-8iyj9fdzaHyaEbnrpV+/XO7DfQDpyCLUCXjvf8ZUSCdo2V6Tl2aFEkgp+PKsaN+p"
+      crossorigin="anonymous"
+    ></script>
+    <script src="./supabase-client.js"></script>
+    <script src="./recovery.js"></script>
+  </body>
+</html>
