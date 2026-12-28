@@ -10,19 +10,88 @@ const DRAFT_KEY = "scientific-tracker:draft:v2";
 const goBackDateBtn = document.querySelector("#go-back-date");
 const goForwardDateBtn = document.querySelector("#go-forward-date");
 const currentDateInput = document.querySelector("#current-date");
-const today = new Date();
-const year = today.getFullYear();
-const month = String(today.getMonth() + 1).padStart(2, 0);
-const day = String(today.getDate()).padStart(2, 0);
+const daysList = document.querySelector("#days-list");
+const DAYS_LIMIT = 60;
+const WORD_GOAL = 750;
+
+// Дата в формате YYYY-MM-DD по локальному времени
+function formatDate(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function shiftDate(dateString, days) {
+  const [y, m, d] = dateString.split("-").map(Number);
+  return formatDate(new Date(y, m - 1, d + days));
+}
+
+const todayString = formatDate(new Date());
 let unsavedEditorText = editor.value;
 let isSaving = false;
 let activeProjectId = null;
+let activeDate = null;
 let isLoading = false;
+let daysRequestId = 0;
 
 function updateControls() {
-  project.disabled = isLoading || isSaving;
+  const busy = isLoading || isSaving;
+  project.disabled = busy;
+  currentDateInput.disabled = busy || activeProjectId === null;
+  goBackDateBtn.disabled = busy || activeProjectId === null;
+  goForwardDateBtn.disabled =
+    busy || activeProjectId === null || currentDateInput.value >= todayString;
   editor.disabled = isLoading || activeProjectId === null;
-  saveBtn.disabled = isLoading || isSaving || activeProjectId === null;
+  saveBtn.disabled = busy || activeProjectId === null;
+}
+
+// Список дат с записями выбранного проекта
+async function loadDaysFromServer(projectId) {
+  const { data, error } = await client
+    .from("writing_entries")
+    .select("writing_date, word_count")
+    .eq("project_id", projectId)
+    .neq("content", "")
+    .order("writing_date", { ascending: false })
+    .limit(DAYS_LIMIT);
+
+  if (error) throw error;
+
+  return data.map((row) => ({
+    date: row.writing_date,
+    wordCount: row.word_count,
+  }));
+}
+
+function renderDays(days) {
+  daysList.replaceChildren(
+    ...days.map(({ date, wordCount }) => {
+      const item = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.date = date;
+      const goalMark = wordCount >= WORD_GOAL ? " ✓" : "";
+      button.textContent = `${date} · ${wordCount}${goalMark}`;
+      if (date === activeDate) button.setAttribute("aria-current", "date");
+      item.append(button);
+      return item;
+    }),
+  );
+}
+
+async function refreshDays() {
+  const projectId = activeProjectId;
+  const requestId = ++daysRequestId;
+
+  try {
+    const days = await loadDaysFromServer(projectId);
+    if (requestId === daysRequestId && projectId === activeProjectId) {
+      renderDays(days);
+    }
+  } catch (error) {
+    console.error("Не удалось загрузить список дней", error);
+  }
 }
 
 function readDraft() {
@@ -38,7 +107,8 @@ async function init() {
   updateControls();
   if (!(await checkSession())) return;
 
-  currentDateInput.value = `${year}-${month}-${day}`;
+  currentDateInput.value = todayString;
+  currentDateInput.max = todayString;
   counter.textContent = String(countWords(editor.value));
   await loadProjectsFromServer();
 }
@@ -76,10 +146,13 @@ async function loadProjectsFromServer() {
       return;
     }
 
-    // Открываем проект черновика, чтобы не потерять его при выборе первого проекта
+    // Открываем проект и дату черновика, чтобы не потерять его при выборе первого проекта
     const draft = readDraft();
     if (draft && [...project.options].some((o) => o.value === draft.projectId)) {
       project.value = draft.projectId;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(draft.date) && draft.date <= todayString) {
+        currentDateInput.value = draft.date;
+      }
     }
 
     await handleProjectSelect();
@@ -92,7 +165,17 @@ async function loadProjectsFromServer() {
   }
 }
 
-// Перехват событий по выбору проекта
+function markActiveDay() {
+  daysList.querySelectorAll("button").forEach((button) => {
+    if (button.dataset.date === activeDate) {
+      button.setAttribute("aria-current", "date");
+    } else {
+      button.removeAttribute("aria-current");
+    }
+  });
+}
+
+// Перехват событий по выбору проекта или даты
 async function handleProjectSelect() {
   if (isLoading || isSaving) return;
 
@@ -100,10 +183,21 @@ async function handleProjectSelect() {
   const date = currentDateInput.value;
 
   if (activeProjectId !== null) {
-    if (projectId === activeProjectId) return;
+    const isDateValid = /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= todayString;
+
+    if (
+      !isDateValid ||
+      (projectId === activeProjectId && date === activeDate)
+    ) {
+      currentDateInput.value = activeDate;
+      updateControls();
+      return;
+    }
 
     if (unsavedEditorText !== editor.value) {
       project.value = activeProjectId;
+      currentDateInput.value = activeDate;
+      updateControls();
       alert("Ваш черновик будет перезаписан! Сохраните");
       return;
     }
@@ -116,10 +210,12 @@ async function handleProjectSelect() {
   try {
     const data = await loadTextFromServer(projectId, date);
     const serverText = data?.content ?? "";
+    const isProjectChanged = projectId !== activeProjectId;
 
     unsavedEditorText = serverText;
     editor.value = serverText;
     activeProjectId = projectId;
+    activeDate = date;
     projectTitle.textContent =
       project.selectedOptions[0]?.textContent.trim() ?? "";
 
@@ -137,6 +233,13 @@ async function handleProjectSelect() {
     isLoading = false;
     updateControls();
     editorUpdateHandler();
+
+    if (isProjectChanged) {
+      daysList.replaceChildren();
+      refreshDays();
+    } else {
+      markActiveDay();
+    }
   } catch (error) {
     console.error(error);
     isLoading = false;
@@ -145,9 +248,10 @@ async function handleProjectSelect() {
       return handleProjectSelect();
     }
 
-    // Текст в редакторе не трогаем, возвращаем выбор к последнему загруженному проекту
+    // Текст в редакторе не трогаем, возвращаем выбор к последней загруженной записи
     if (activeProjectId !== null) {
       project.value = activeProjectId;
+      currentDateInput.value = activeDate;
       projectTitle.textContent =
         project.selectedOptions[0]?.textContent.trim() ?? "";
     } else {
@@ -163,7 +267,7 @@ async function saveTextToServer() {
 
   const text = editor.value;
   const projectId = activeProjectId;
-  const date = currentDateInput.value;
+  const date = activeDate;
 
   try {
     isSaving = true;
@@ -182,6 +286,7 @@ async function saveTextToServer() {
     if (error) throw error;
 
     unsavedEditorText = text;
+    refreshDays();
   } catch (error) {
     alert("Не удалось сохранить текст. Попробуйте еще раз");
     console.error(error);
@@ -208,7 +313,7 @@ function editorUpdateHandler() {
       DRAFT_KEY,
       JSON.stringify({
         projectId: activeProjectId,
-        date: currentDateInput.value,
+        date: activeDate,
         text: editor.value,
       }),
     );
@@ -220,6 +325,22 @@ function editorUpdateHandler() {
 
 editor.addEventListener("input", editorUpdateHandler);
 project.addEventListener("change", handleProjectSelect);
+currentDateInput.addEventListener("change", handleProjectSelect);
+goBackDateBtn.addEventListener("click", () => {
+  currentDateInput.value = shiftDate(activeDate, -1);
+  handleProjectSelect();
+});
+goForwardDateBtn.addEventListener("click", () => {
+  currentDateInput.value = shiftDate(activeDate, 1);
+  handleProjectSelect();
+});
+daysList.addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-date]");
+  if (!button || isLoading || isSaving) return;
+
+  currentDateInput.value = button.dataset.date;
+  handleProjectSelect();
+});
 saveBtn.addEventListener("click", saveTextToServer);
 // CTRL+S handler
 document.addEventListener("keydown", (event) => {

@@ -54,3 +54,16 @@ form.login button.submit {
   justify-content: space-between;
   align-items: center;
 }
+
+.days-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.days-list button[aria-current="date"] {
+  font-weight: 700;
+}
